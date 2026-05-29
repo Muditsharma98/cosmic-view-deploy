@@ -1,7 +1,14 @@
 {
   "name": "cosmic-view-deploy",
   "version": "1.0.0",
+  "private": true,
   "scripts": {
+    "install:frontend": "cd frontend && npm install",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build:frontend": "cd frontend && npm run build",
+    "install:backend": "pip3 install -r backend/requirements.txt",
+    "dev:backend": "cd backend && uvicorn main:app --reload --port 8000",
+    "setup": "npm run install:frontend && pip3 install -r backend/requirements.txt",
     "build": "node build.js"
   }
 }
