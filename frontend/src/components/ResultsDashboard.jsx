@@ -9,39 +9,42 @@ import SpecTable from './SpecTable.jsx'
 import ViewingDiagram from './ViewingDiagram.jsx'
 import { generateProposalPDF } from '../utils/pdfReport.js'
 
+// true when running as an iOS PWA saved to home screen
+const isIOSStandalone = () =>
+  /iPad|iPhone|iPod/.test(navigator.userAgent) && window.navigator.standalone === true
+
+// true for any iOS browser (Safari, PWA, Chrome-on-iOS, etc.)
+const isIOS = () =>
+  /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream
+
 export default function ResultsDashboard({ location, siteParams, recommendation, companyName, onReset }) {
   const [generatingPDF, setGeneratingPDF] = useState(false)
   const [activeTab, setActiveTab] = useState('overview')
+  const [pdfOverlay, setPdfOverlay] = useState(null) // { url, filename }
+
+  function closePdfOverlay() {
+    if (pdfOverlay?.url) URL.revokeObjectURL(pdfOverlay.url)
+    setPdfOverlay(null)
+  }
 
   async function downloadPDF() {
     setGeneratingPDF(true)
-    // iOS Safari blocks blob URLs opened from async contexts and ignores the
-    // `download` attribute entirely. Open the target window synchronously
-    // (in the same user-gesture tick) then navigate it once the PDF is ready.
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream
-    let iosWin = null
-    if (isIOS) {
-      iosWin = window.open('', '_blank')
-      if (iosWin) {
-        iosWin.document.write(
-          '<html><body style="font-family:sans-serif;padding:20px;background:#0f172a;color:#fff">' +
-          '<p>Generating PDF proposal…</p></body></html>'
-        )
-      }
-    }
     try {
       const doc = await generateProposalPDF({ location, recommendation, siteParams, companyName })
       const locSlug = (location?.name || 'site').replace(/\s+/g, '_').substring(0, 30)
       const filename = `LED_Proposal_${locSlug}_${new Date().toISOString().slice(0, 10)}.pdf`
-      if (isIOS && iosWin) {
-        const blobUrl = URL.createObjectURL(doc.output('blob'))
-        iosWin.location.href = blobUrl
+      const blob = doc.output('blob')
+
+      if (isIOS()) {
+        // iOS PWA (standalone) blocks window.open entirely.
+        // iOS Safari also ignores the `download` attribute on anchors.
+        // Best cross-iOS approach: show PDF in a full-screen in-app overlay;
+        // the user then taps the share sheet (↗) to save / AirDrop / print.
+        const url = URL.createObjectURL(blob)
+        setPdfOverlay({ url, filename })
       } else {
         doc.save(filename)
       }
-    } catch (err) {
-      if (iosWin) iosWin.close()
-      throw err
     } finally {
       setGeneratingPDF(false)
     }
@@ -317,6 +320,48 @@ export default function ResultsDashboard({ location, siteParams, recommendation,
           </button>
         </div>
       </div>
+
+      {/* iOS full-screen PDF overlay — shown instead of download because iOS
+          PWA standalone mode blocks window.open and ignores the download attr */}
+      {pdfOverlay && (
+        <div className="fixed inset-0 z-50 flex flex-col bg-gray-950" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
+          {/* Header bar */}
+          <div className="flex items-center justify-between px-4 py-3 bg-gray-900 border-b border-white/10 shrink-0">
+            <div className="min-w-0">
+              <div className="font-semibold text-white text-sm truncate">LED Proposal PDF</div>
+              <div className="text-gray-400 text-xs truncate">{pdfOverlay.filename}</div>
+            </div>
+            <div className="flex items-center gap-3 shrink-0 ml-3">
+              <div className="flex items-center gap-1.5 bg-brand-600/20 border border-brand-500/30 rounded-lg px-3 py-1.5">
+                <span className="text-brand-300 text-xs font-medium">Tap</span>
+                <span className="text-lg leading-none">⎙</span>
+                <span className="text-brand-300 text-xs font-medium">to save</span>
+              </div>
+              <button
+                onClick={closePdfOverlay}
+                className="w-8 h-8 flex items-center justify-center rounded-full bg-gray-700 text-gray-300 hover:bg-gray-600 text-lg font-bold"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          {/* iOS share-sheet hint banner */}
+          <div className="bg-brand-900/60 border-b border-brand-500/20 px-4 py-2 text-center shrink-0">
+            <p className="text-brand-300 text-xs">
+              Tap the <strong>Share button ↗</strong> at the bottom of the screen → "Save to Files" or "Print"
+            </p>
+          </div>
+
+          {/* PDF iframe — iOS renders PDFs natively inside iframes */}
+          <iframe
+            src={pdfOverlay.url}
+            title="LED Proposal PDF"
+            className="flex-1 w-full border-0"
+            style={{ minHeight: 0 }}
+          />
+        </div>
+      )}
     </div>
   )
 }
