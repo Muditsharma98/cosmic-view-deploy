@@ -15,10 +15,33 @@ export default function ResultsDashboard({ location, siteParams, recommendation,
 
   async function downloadPDF() {
     setGeneratingPDF(true)
+    // iOS Safari blocks blob URLs opened from async contexts and ignores the
+    // `download` attribute entirely. Open the target window synchronously
+    // (in the same user-gesture tick) then navigate it once the PDF is ready.
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream
+    let iosWin = null
+    if (isIOS) {
+      iosWin = window.open('', '_blank')
+      if (iosWin) {
+        iosWin.document.write(
+          '<html><body style="font-family:sans-serif;padding:20px;background:#0f172a;color:#fff">' +
+          '<p>Generating PDF proposal…</p></body></html>'
+        )
+      }
+    }
     try {
       const doc = await generateProposalPDF({ location, recommendation, siteParams, companyName })
       const locSlug = (location?.name || 'site').replace(/\s+/g, '_').substring(0, 30)
-      doc.save(`LED_Proposal_${locSlug}_${new Date().toISOString().slice(0,10)}.pdf`)
+      const filename = `LED_Proposal_${locSlug}_${new Date().toISOString().slice(0, 10)}.pdf`
+      if (isIOS && iosWin) {
+        const blobUrl = URL.createObjectURL(doc.output('blob'))
+        iosWin.location.href = blobUrl
+      } else {
+        doc.save(filename)
+      }
+    } catch (err) {
+      if (iosWin) iosWin.close()
+      throw err
     } finally {
       setGeneratingPDF(false)
     }
